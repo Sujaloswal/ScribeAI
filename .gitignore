@@ -1,0 +1,103 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+.pnpm-debug.log*
+
+# Flutter/Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Android
+scribeai_mobile/android/.gradle/
+scribeai_mobile/android/.kotlin/
+scribeai_mobile/android/local.properties
+scribeai_mobile/android/app/debug/
+scribeai_mobile/android/app/profile/
+scribeai_mobile/android/app/release/
+scribeai_mobile/android/captures/
+scribeai_mobile/android/gradlew
+scribeai_mobile/android/gradlew.bat
+scribeai_mobile/android/key.properties
+
+# iOS
+scribeai_mobile/ios/Pods/
+scribeai_mobile/ios/.symlinks/
+scribeai_mobile/ios/Flutter/Flutter.framework
+scribeai_mobile/ios/Flutter/Flutter.podspec
+scribeai_mobile/ios/.generated/
+scribeai_mobile/ios/Runner.xcworkspace/
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.xcuserstate
+*.xcscmblueprint
+
+# macOS
+scribeai_mobile/macos/Pods/
+scribeai_mobile/macos/.symlinks/
+scribeai_mobile/macos/Flutter/ephemeral/
+
+# Windows
+scribeai_mobile/windows/flutter/ephemeral/
+
+# Linux
+scribeai_mobile/linux/flutter/ephemeral/
+
+# Web
+scribeai_mobile/web/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Prisma
+scribeai_mobile/backend/prisma/migrations/
+
+# Build artifacts
+dist/
+out/
+*.apk
+*.aab
+*.ipa
+*.app
+
+# Temporary files
+tmp/
+temp/
+*.tmp

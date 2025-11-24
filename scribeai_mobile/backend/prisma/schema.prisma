@@ -1,0 +1,119 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String             @id @default(cuid())
+  name          String
+  email         String             @unique
+  emailVerified Boolean            @default(false)
+  image         String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  role          String             @default("member")
+
+  accounts      Account[]
+  sessions      Session[]
+  recordings    RecordingSession[]
+}
+
+model Account {
+  id                      String   @id @default(cuid())
+  accountId               String
+  providerId              String
+  userId                  String
+  accessToken             String?
+  refreshToken            String?
+  idToken                 String?
+  accessTokenExpiresAt    DateTime?
+  refreshTokenExpiresAt   DateTime?
+  scope                   String?
+  password                String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@unique([providerId, accountId])
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  expiresAt  DateTime
+  token      String   @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  ipAddress  String?
+  userAgent  String?
+  userId     String
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model RecordingSession {
+  id                    String            @id @default(cuid())
+  title                 String
+  status                RecordingStatus   @default(RECORDING)
+  source                RecordingSource
+  startedAt             DateTime          @default(now())
+  endedAt               DateTime?
+  summary               String?
+  transcript            String?
+  totalDurationSeconds  Int?
+  geminiSummaryModel    String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  userId                String
+
+  user                  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks                TranscriptChunk[]
+}
+
+model TranscriptChunk {
+  id                  String           @id @default(cuid())
+  recordingSessionId  String
+  text                String
+  speakerLabel        String?
+  startsAtMs          BigInt?
+  endsAtMs            BigInt?
+  confidence          Float?
+  createdAt           DateTime         @default(now())
+
+  recordingSession    RecordingSession @relation(fields: [recordingSessionId], references: [id], onDelete: Cascade)
+
+  @@index([recordingSessionId])
+}
+
+enum RecordingStatus {
+  RECORDING
+  PAUSED
+  PROCESSING
+  COMPLETED
+  ERROR
+}
+
+enum RecordingSource {
+  MICROPHONE
+  TAB
+}
