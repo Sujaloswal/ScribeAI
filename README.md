@@ -2,6 +2,20 @@
 
 AI-powered mobile app for real-time voice recording, transcription, and intelligent summarization using Google Gemini.
 
+## 🎥 Demo Video
+
+Watch the full demonstration of ScribeAI in action:
+
+[![ScribeAI Demo](https://img.shields.io/badge/Watch-Demo%20Video-red?style=for-the-badge&logo=youtube)](https://youtu.be/6ERZ_AhoKvc?si=7QAfrMvsP0tYj4nr)
+
+**What's covered in the demo:**
+- 🎙️ Real-time voice recording with live transcription
+- 🤖 AI-powered summarization using Google Gemini
+- 📱 Mobile app UI walkthrough (authentication, recording, history)
+- 🏥 Clinical SOAP note generation for medical use cases
+- 🔄 Pause/Resume functionality with transcript persistence
+- 📊 Recording history and session management
+
 ## 🎯 Features
 
 - 🎙️ **Real-time Voice Recording** - High-quality audio capture with pause/resume
@@ -39,6 +53,39 @@ AI-powered mobile app for real-time voice recording, transcription, and intellig
          │ PostgreSQL │ │Gemini │ │Better    │
          │ (Supabase) │ │  API  │ │Auth      │
          └────────────┘ └───────┘ └──────────┘
+```
+
+### Streaming Pipeline Flow
+
+```mermaid
+sequenceDiagram
+    participant Mobile as Flutter App
+    participant WS as WebSocket Server
+    participant DB as PostgreSQL
+    participant AI as Gemini API
+
+    Mobile->>WS: session:start {title, userId}
+    WS->>DB: Create RecordingSession
+    DB-->>WS: sessionId
+    WS-->>Mobile: session:state {sessionId, status: RECORDING}
+    
+    loop Every 30 seconds
+        Mobile->>Mobile: Record audio chunk
+        Mobile->>WS: session:chunk {sessionId, base64Audio, chunkIndex}
+        WS->>AI: transcribeChunk(audio)
+        AI-->>WS: {text, model}
+        WS->>DB: Save TranscriptChunk
+        WS-->>Mobile: session:transcript {text, chunkIndex}
+        Mobile->>Mobile: Display live transcript
+    end
+    
+    Mobile->>WS: session:stop {sessionId}
+    WS->>DB: Get full transcript
+    WS->>AI: summarizeTranscript(fullText)
+    AI-->>WS: summary
+    WS->>DB: Update session {status: COMPLETED, summary}
+    WS-->>Mobile: session:completed {summary}
+    Mobile->>Mobile: Show final summary
 ```
 
 ### Architecture Comparison: Streaming vs Upload
@@ -131,7 +178,77 @@ TranscriptChunk (id, text, starts_at_ms, recording_session_id)
 | **Memory Usage** | <100MB | Mobile app |
 | **Database Queries** | <50ms | Average response time |
 
+## � Codte Documentation
+
+### Inline JSDoc Examples
+
+Our codebase uses comprehensive JSDoc comments for better IDE support and maintainability:
+
+```typescript
+/**
+ * Transcribes an audio chunk using Google Gemini API with retry logic
+ * @param {AudioChunkPayload} payload - Audio data with metadata
+ * @param {string} payload.sessionId - Unique session identifier
+ * @param {string} payload.base64 - Base64-encoded audio data
+ * @param {string} payload.mimeType - Audio MIME type (e.g., 'audio/webm')
+ * @param {number} payload.chunkIndex - Sequential chunk number
+ * @param {number} [payload.startedAtMs] - Recording start timestamp
+ * @returns {Promise<GeminiTranscript>} Transcribed text and model info
+ * @throws {Error} If transcription fails after retries
+ * @example
+ * const result = await transcribeChunk({
+ *   sessionId: 'abc123',
+ *   base64: 'SGVsbG8gV29ybGQ=',
+ *   mimeType: 'audio/webm',
+ *   chunkIndex: 0
+ * });
+ * console.log(result.text); // "Hello World"
+ */
+export async function transcribeChunk(payload: AudioChunkPayload): Promise<GeminiTranscript>
+
+/**
+ * Generates a clinical SOAP note from transcript using AI
+ * @param {string} transcript - Full session transcript
+ * @param {Object} meta - Additional metadata
+ * @param {string} [meta.patientInfo] - Patient demographics
+ * @param {string} [meta.sessionTitle] - Session title/description
+ * @returns {Promise<string>} Formatted SOAP note (plain text)
+ * @description
+ * Generates structured clinical documentation following SOAP format:
+ * - S (Subjective): Patient complaints and symptoms
+ * - O (Objective): Observable findings and vitals
+ * - A (Assessment): Clinical impression and diagnosis
+ * - P (Plan): Treatment plan and follow-up
+ */
+export async function generateSOAPNote(
+  transcript: string,
+  meta?: { patientInfo?: string; sessionTitle?: string }
+): Promise<string>
+```
+
 ## 🚀 Getting Started
+
+### Quick Start (Development)
+
+```bash
+# Clone repository
+git clone https://github.com/yourusername/scribeai.git
+cd scribeai
+
+# Setup and start backend
+cd scribeai_mobile/backend
+npm install
+cp .env.example .env
+# Edit .env with your credentials
+npx prisma generate && npx prisma db push
+npm start
+
+# In new terminal: Setup mobile app
+cd scribeai_mobile
+flutter pub get
+# Update lib/core/app_config.dart with your IP
+flutter run --release
+```
 
 ### Prerequisites
 - Flutter SDK 3.x
@@ -160,16 +277,20 @@ cp .env.example .env
 # - BETTER_AUTH_SECRET (generate with: openssl rand -hex 32)
 ```
 
-4. **Setup database**
+4. **Setup database and start server**
 ```bash
+# Option 1: One-command setup
+npm run setup
+npm start
+
+# Option 2: Manual setup
 npx prisma generate
 npx prisma db push
-```
-
-5. **Start backend**
-```bash
 npm start
+
 # Server runs on http://localhost:4000
+# API: http://localhost:4000/api/*
+# WebSocket: ws://localhost:4000
 ```
 
 ### Mobile App Setup
@@ -272,7 +393,23 @@ cd scribeai_mobile
 flutter test
 ```
 
-## 📈 Scalability Considerations
+## 📈 Long-Session Scalability
+
+### Challenge: Handling Extended Recording Sessions
+
+Long recording sessions (>1 hour) present unique scalability challenges that our architecture addresses through several key strategies:
+
+**Memory Management**: Our 30-second chunking approach ensures constant memory usage regardless of session length. Each chunk is processed and discarded immediately, preventing memory accumulation that would occur with monolithic file uploads. A 2-hour recording generates ~240 chunks but never exceeds 300KB in memory at any time.
+
+**Network Resilience**: Streaming architecture provides fault tolerance for long sessions. If network connectivity drops during a 90-minute recording, only the current 30-second chunk needs retransmission, not the entire session. This is critical for mobile environments with unstable connections.
+
+**API Rate Limiting**: We implement intelligent rate limiting (5 calls/minute) with exponential backoff and API key rotation. For extended sessions, this prevents quota exhaustion while maintaining real-time transcription. Our retry logic with jitter ensures failed chunks don't cascade into system-wide failures.
+
+**Database Optimization**: Transcript chunks are indexed by session ID and timestamp, enabling efficient retrieval even for sessions with thousands of chunks. Pagination and lazy loading prevent memory issues when displaying long transcripts in the UI.
+
+**User Experience**: Real-time feedback is crucial for long sessions. Users see transcription progress incrementally, providing confidence the system is working. If a 3-hour medical consultation crashes at minute 179, we've already saved 178 minutes of transcribed content—nothing is lost.
+
+**Cost Efficiency**: Streaming distributes API costs over time rather than creating expensive spikes. A 2-hour session costs the same whether processed in real-time or batch, but streaming provides better UX and reliability.
 
 ### Current Architecture (Single Server)
 - ✅ Good for: 10-100 concurrent users
@@ -351,7 +488,7 @@ This project is licensed under the MIT License.
 
 ## 👥 Authors
 
-- Your Name - Initial work
+- Your Name - Sujal Oswal
 
 ## 🙏 Acknowledgments
 
@@ -363,8 +500,7 @@ This project is licensed under the MIT License.
 ## 📞 Support
 
 For issues and questions:
-- Open an issue on GitHub
-- Email: support@scribeai.com
+- Email: sujaloswal190@gmail.com
 
 ---
 
