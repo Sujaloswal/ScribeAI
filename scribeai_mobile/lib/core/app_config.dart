@@ -8,12 +8,12 @@ class AppConfig {
 
   static const apiBaseUrl = String.fromEnvironment(
     'SCRIBE_API_BASE',
-    defaultValue: 'http://10.122.35.209:4000',
+    defaultValue: 'https://note-pilotai.vercel.app',
   );
 
-  static const socketUrl = String.fromEnvironment(
-    'SCRIBE_SOCKET_URL',
-    defaultValue: 'http://10.122.35.209:4000',
+  static const deepgramApiKey = String.fromEnvironment(
+    'DEEPGRAM_API_KEY',
+    defaultValue: '9c4d560d1d40a5872b891e061e9a3d13ddd807bc',
   );
 
   static const chunkDurationSeconds = 30;

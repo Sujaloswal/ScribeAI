@@ -6,10 +6,10 @@ import '../network/scribe_http_client.dart';
 
 class SessionService {
   SessionService({ScribeHttpClient? client})
-      : _client = client ??
-            ScribeHttpClient(
-              baseUrl: AppConfig.socketUrl, // Use socket URL since API is on same server
-            );
+    : _client = client ??
+          ScribeHttpClient(
+            baseUrl: AppConfig.apiBaseUrl,
+          );
 
   final ScribeHttpClient _client;
 

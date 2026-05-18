@@ -19,7 +19,7 @@ class AuthService {
   }) async {
     print('[AuthService] Signing in: $email');
     final response = await _client.postJson(
-      '/api/auth/sign-in/email',
+      '/api/auth/signin',
       body: {
         'email': email,
         'password': password,
@@ -44,7 +44,7 @@ class AuthService {
   }) async {
     print('[AuthService] Signing up: $email');
     final response = await _client.postJson(
-      '/api/auth/sign-up/email',
+      '/api/auth/signup',
       body: {
         'name': name,
         'email': email,
@@ -64,7 +64,7 @@ class AuthService {
   }
 
   Future<ScribeUser?> getSession() async {
-    final response = await _client.get('/api/auth/session');
+    final response = await _client.get('/api/auth/me');
     if (response.statusCode == 401) return null;
     if (response.statusCode >= 400) {
       throw Exception('Session lookup failed');
@@ -77,7 +77,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
-    await _client.postJson('/api/auth/sign-out');
+    await _client.postJson('/api/auth/signout');
   }
 }
 

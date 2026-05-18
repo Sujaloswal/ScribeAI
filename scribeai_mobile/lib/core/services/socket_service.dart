@@ -1,7 +1,8 @@
 import 'dart:async';
-
-import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'dart:convert';
 import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:web_socket_channel/status.dart' as status;
 
 import '../app_config.dart';
 import '../models/recording_models.dart';
@@ -10,22 +11,12 @@ typedef TranscriptCallback = void Function(TranscriptLine line);
 typedef StatusCallback = void Function(RecordingStatus status);
 typedef CompletionCallback = void Function(String? summary);
 
-class SocketRecordingService {
-  SocketRecordingService({
-    io.Socket? socket,
-  }) : _socket = socket ?? _createSocket();
-
-  static io.Socket _createSocket() {
-    return io.io(
-      AppConfig.socketUrl,
-      io.OptionBuilder()
-          .setTransports(['websocket'])
-          .disableAutoConnect()
-          .build(),
-    );
-  }
-
-  final io.Socket _socket;
+class DeepgramLiveService {
+  WebSocketChannel? _channel;
+  bool _isConnected = false;
+  
+  TranscriptCallback? _onTranscript;
+  void Function(String message)? _onError;
 
   void initialize({
     TranscriptCallback? onTranscript,
@@ -33,101 +24,95 @@ class SocketRecordingService {
     CompletionCallback? onCompleted,
     void Function(String message)? onError,
   }) {
-    _socket
-      ..off('session:transcript')
-      ..off('session:state')
-      ..off('session:completed')
-      ..off('session:error');
-
-    if (onTranscript != null) {
-      _socket.on('session:transcript', (payload) {
-        if (payload is Map<String, dynamic>) {
-          onTranscript(
-            TranscriptLine(
-              id: const Uuid().v4(),
-              text: (payload['text'] ?? '') as String,
-              timestamp: DateTime.now(),
-            ),
-          );
-        }
-      });
-    }
-
-    if (onStatus != null) {
-      _socket.on('session:state', (payload) {
-        if (payload is Map<String, dynamic>) {
-          onStatus(statusFromString(payload['status'] as String? ?? 'recording'));
-        }
-      });
-    }
-
-    if (onCompleted != null) {
-      _socket.on('session:completed', (payload) {
-        if (payload is Map<String, dynamic>) {
-          onCompleted(payload['summary'] as String?);
-        }
-      });
-    }
-
-    _socket.on('session:error', (payload) {
-      onError?.call((payload['message'] ?? 'Unknown error') as String);
-    });
-
-    if (!_socket.connected) {
-      _socket.connect();
-    }
+    _onTranscript = onTranscript;
+    _onError = onError;
   }
 
-  Future<String> startSession(Map<String, dynamic> payload) async {
-    final completer = Completer<Map<String, dynamic>>();
+  Future<void> connect() async {
+    if (_isConnected) return;
+    
+    final params = [
+      'model=nova-2-medical',
+      'language=en-US',
+      'smart_format=true',
+      'interim_results=true',
+      'diarize=true',
+      'filler_words=true',
+      'endpointing=500',
+      'utterance_end_ms=1500',
+      'no_delay=true',
+    ].join('&');
 
-    _socket.emitWithAck(
-      'session:start',
-      payload,
-      ack: (data) {
-        if (!completer.isCompleted) {
-          if (data is Map<String, dynamic>) {
-            completer.complete(data);
-          } else {
-            completer.completeError(
-              Exception('Invalid ack payload from server'),
-            );
+    final uri = Uri.parse('wss://api.deepgram.com/v1/listen?$params');
+
+    try {
+      _channel = WebSocketChannel.connect(uri, protocols: ['token', AppConfig.deepgramApiKey]);
+      _isConnected = true;
+
+      _channel!.stream.listen(
+        (dynamic message) {
+          try {
+            final data = jsonDecode(message as String) as Map<String, dynamic>;
+            if (data['type'] == 'Results' && data['is_final'] == true) {
+              final channel = data['channel'] as Map<String, dynamic>?;
+              final alternatives = channel?['alternatives'] as List<dynamic>?;
+              if (alternatives != null && alternatives.isNotEmpty) {
+                final transcript = alternatives[0]['transcript'] as String?;
+                if (transcript != null && transcript.trim().isNotEmpty) {
+                  _onTranscript?.call(
+                    TranscriptLine(
+                      id: const Uuid().v4(),
+                      text: transcript.trim(),
+                      timestamp: DateTime.now(),
+                    ),
+                  );
+                }
+              }
+            }
+          } catch (e) {
+            // Ignore non-JSON or other frames
           }
-        }
-      },
-    );
-
-    final response = await completer.future.timeout(
-      const Duration(seconds: 30),
-      onTimeout: () => throw Exception('Socket ack timed out'),
-    );
-
-    final sessionId = response['sessionId'];
-    if (sessionId is String && sessionId.isNotEmpty) {
-      return sessionId;
+        },
+        onError: (dynamic error) {
+          _isConnected = false;
+          _onError?.call('WebSocket Error: $error');
+        },
+        onDone: () {
+          _isConnected = false;
+        },
+      );
+    } catch (e) {
+      _isConnected = false;
+      _onError?.call('Failed to connect to Deepgram: $e');
     }
-
-    throw Exception('Unable to start session');
   }
 
-  void sendChunk(Map<String, dynamic> payload) {
-    _socket.emit('session:chunk', payload);
+  void sendAudioBuffer(List<int> bytes) {
+    if (_isConnected && _channel != null) {
+      _channel!.sink.add(bytes);
+    }
   }
 
-  void pause(String sessionId) {
-    _socket.emit('session:pause', {'sessionId': sessionId});
+  void pause() {
+    // Deepgram live stream doesn't have a pause, we just stop sending audio chunks from the recorder.
   }
 
-  void resume(String sessionId) {
-    _socket.emit('session:resume', {'sessionId': sessionId});
+  void resume() {
+    // Nothing needed on socket side.
   }
 
-  void stop(String sessionId) {
-    _socket.emit('session:stop', {'sessionId': sessionId});
+  void stop() {
+    if (_isConnected && _channel != null) {
+      try {
+        _channel!.sink.add(jsonEncode({'type': 'CloseStream'}));
+        _channel!.sink.close(status.goingAway);
+      } catch (_) {}
+      _isConnected = false;
+      _channel = null;
+    }
   }
 
   void dispose() {
-    _socket.dispose();
+    stop();
   }
 }
-
